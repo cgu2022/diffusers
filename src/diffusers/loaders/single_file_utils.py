@@ -4028,6 +4028,9 @@ def convert_ltx2_transformer_to_diffusers(checkpoint, **kwargs):
         "av_ca_a2v_gate_adaln_single": "av_cross_attn_video_a2v_gate",
         "av_ca_audio_scale_shift_adaln_single": "av_cross_attn_audio_scale_shift",
         "av_ca_v2a_gate_adaln_single": "av_cross_attn_audio_v2a_gate",
+        # Prompt Register Modulation Parameters (LTX 2.3)
+        "prompt_adaln_single": "prompt_adaln",
+        "audio_prompt_adaln_single": "audio_prompt_adaln",
         # Transformer Blocks
         # Per-Block Cross Attention Modulation Parameters
         "scale_shift_table_a2v_ca_video": "video_a2v_cross_attn_scale_shift_table",
@@ -4066,7 +4069,12 @@ def convert_ltx2_transformer_to_diffusers(checkpoint, **kwargs):
         "adaln_single": convert_ltx2_transformer_adaln_single,
     }
 
-    converted_state_dict = {key: checkpoint.pop(key) for key in list(checkpoint.keys())}
+    # Only consume the transformer keys so that other components of a combined checkpoint (video VAE, audio VAE,
+    # vocoder) remain available to their own converters when loading via a pipeline-level `from_single_file`
+    transformer_keys = [key for key in checkpoint if key.startswith("model.diffusion_model.")] or list(
+        checkpoint.keys()
+    )
+    converted_state_dict = {key: checkpoint.pop(key) for key in transformer_keys}
 
     # Handle official code --> diffusers key remapping via the remap dict
     for key in list(converted_state_dict.keys()):
@@ -4109,6 +4117,9 @@ def convert_ltx2_vae_to_diffusers(checkpoint, **kwargs):
         "up_blocks.4": "up_blocks.1",
         "up_blocks.5": "up_blocks.2.upsamplers.0",
         "up_blocks.6": "up_blocks.2",
+        # The 2.3 video VAE decoder has one more up block than 2.0
+        "up_blocks.7": "up_blocks.3.upsamplers.0",
+        "up_blocks.8": "up_blocks.3",
         # Common
         # For all 3D ResNets
         "res_blocks": "resnets",
@@ -4127,7 +4138,10 @@ def convert_ltx2_vae_to_diffusers(checkpoint, **kwargs):
         "per_channel_statistics.mean-of-stds": remove_keys_inplace,
     }
 
-    converted_state_dict = {key: checkpoint.pop(key) for key in list(checkpoint.keys())}
+    # Only consume the video VAE keys so that other components of a combined checkpoint (transformer, audio VAE,
+    # vocoder) remain available to their own converters when loading via a pipeline-level `from_single_file`
+    vae_keys = [key for key in checkpoint if key.startswith("vae.")] or list(checkpoint.keys())
+    converted_state_dict = {key: checkpoint.pop(key) for key in vae_keys}
 
     # Handle official code --> diffusers key remapping via the remap dict
     for key in list(converted_state_dict.keys()):
@@ -4159,7 +4173,10 @@ def convert_ltx2_audio_vae_to_diffusers(checkpoint, **kwargs):
     def update_state_dict_inplace(state_dict, old_key: str, new_key: str) -> None:
         state_dict[new_key] = state_dict.pop(old_key)
 
-    converted_state_dict = {key: checkpoint.pop(key) for key in list(checkpoint.keys())}
+    # Only consume the audio VAE keys so that other components of a combined checkpoint (transformer, video VAE,
+    # vocoder) remain available to their own converters when loading via a pipeline-level `from_single_file`
+    audio_vae_keys = [key for key in checkpoint if key.startswith("audio_vae.")] or list(checkpoint.keys())
+    converted_state_dict = {key: checkpoint.pop(key) for key in audio_vae_keys}
 
     # Handle official code --> diffusers key remapping via the remap dict
     for key in list(converted_state_dict.keys()):
